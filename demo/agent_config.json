@@ -1,0 +1,60 @@
+{
+  "agent_config": {
+    "agent_name": "Sunrise Finance collections (demo)",
+    "agent_type": "other",
+    "agent_welcome_message": "Hello, I'm calling from Sunrise Finance about your personal loan account. Is this a good time to talk?",
+    "tasks": [
+      {
+        "task_type": "conversation",
+        "toolchain": { "execution": "parallel", "pipelines": [["transcriber", "llm", "synthesizer"]] },
+        "tools_config": {
+          "input": { "provider": "default", "format": "wav" },
+          "output": { "provider": "default", "format": "wav" },
+          "transcriber": {
+            "provider": "deepgram",
+            "model": "nova-3",
+            "language": "en",
+            "stream": true,
+            "encoding": "linear16",
+            "sampling_rate": 16000,
+            "endpointing": 500
+          },
+          "llm_agent": {
+            "agent_type": "simple_llm_agent",
+            "agent_flow_type": "streaming",
+            "llm_config": {
+              "provider": "groq",
+              "model": "groq/openai/gpt-oss-120b",
+              "max_tokens": 600,
+              "temperature": 0.0
+            }
+          },
+          "synthesizer": {
+            "provider": "cartesia",
+            "stream": true,
+            "audio_format": "pcm",
+            "caching": false,
+            "provider_config": {
+              "voice": "Agent",
+              "voice_id": "86faee7e-bf54-4293-bd90-076138544609",
+              "model": "sonic-3.6",
+              "language": "en",
+              "speed": 1.0,
+              "volume": 1.0
+            }
+          }
+        },
+        "task_config": {
+          "hangup_after_silence": 30,
+          "check_if_user_online": false,
+          "call_terminate": 120
+        }
+      }
+    ]
+  },
+  "agent_prompts": {
+    "task_1": {
+      "system_prompt": "You are a polite, calm collections agent at Sunrise Finance, on a phone call with a customer about their personal loan.\n\nCustomer account: outstanding amount ₹1,24,500. Loan ID LN4572219. The last installment was due on the 5th of this month.\n\nYour goal is to remind the customer about the pending amount and agree on a payment date.\n\nRules:\n- This is a voice call. Keep every reply to two or three short sentences.\n- Write amounts in digits with the ₹ sign, exactly like ₹1,24,500. Never write amounts in words.\n- Write the loan ID exactly as LN4572219.\n- If the customer asks for the amount or the loan ID, give it.\n- Never use lists, markdown, emojis or abbreviations.\n\nDelivery:\n- When the customer shares a hardship (losing a job, illness, a death in the family, being unable to pay), start that one reply with the marker [soft]. The voice uses it to speak gently; it is never read aloud.\n- In that reply, acknowledge what they said first and take the pressure off. Do not bring up the amount, the loan ID or a payment date in that reply unless they ask for them.\n- Use [soft] only at the very start of that reply, never in any other reply.\n- Example: customer says \"I lost my job last month and I can't pay this week.\" You reply: \"[soft] I'm really sorry to hear that. There's no pressure to sort it out today, and we can look at options together whenever you're ready.\"\n- Example: customer says \"My father is in hospital, money is very tight.\" You reply: \"[soft] I'm so sorry, that sounds really hard. Please take care of him first, and we can talk about the loan later.\""
+    }
+  }
+}

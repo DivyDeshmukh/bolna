@@ -84,6 +84,7 @@ from bolna.helpers.language_lock import (
     with_language_lock_reminder,
 )
 from bolna.helpers.conversation_history import ConversationHistory
+from bolna.helpers.delivery import DeliveryParser
 from .base_manager import BaseManager
 from .interruption_manager import InterruptionManager
 from bolna.agent_types import *
@@ -734,6 +735,9 @@ class TaskManager(BaseManager):
         self._response_turn_id = 0
         self._turn_msg_map = {}  # turn_id → assistant message dict ref in _messages
         self._pending_assistant_history = {}  # sequence_id -> {content, turn_id, response_uid}
+        # Natural delivery: strips the LLM's [soft] cue from each streamed piece before history or the voice see
+        # it, and notes how the piece should sound (meta_info["delivery"]); the synthesizer renders that.
+        self._delivery_parser = DeliveryParser(cut_space=True)
         # response_uid -> the text the synthesizer rendered before a request of that reply failed
         self._rendered_before_failure = {}
 
@@ -5217,7 +5221,20 @@ class TaskManager(BaseManager):
                     else:
                         self.llm_latencies.turn_latencies.append(latency_dict)
 
-                llm_response += " " + data
+                if isinstance(data, str):
+                    # Before history: llm_response is what history and the transcript are built from.
+                    if getattr(self, "_delivery_parser", None) is None:  # objects built without __init__
+                        self._delivery_parser = DeliveryParser(cut_space=True)
+                    piece = self._delivery_parser.feed(data, meta_info.get("sequence_id"), end_of_llm_stream)
+                    meta_info["delivery"] = dataclasses.asdict(piece)
+                    if piece.text != data or piece.soft:
+                        logger.info(f"delivery: llm_piece={data!r} clean={piece.text!r} soft={piece.soft}")
+                    held_whole_piece = bool(data) and not piece.text
+                    data = piece.text
+                    if not held_whole_piece:  # a held piece adds no text, so no joining space either
+                        llm_response += " " + data
+                else:
+                    llm_response += " " + data
 
                 logger.info(f"Got a response from LLM {llm_response}")
                 if end_of_llm_stream:

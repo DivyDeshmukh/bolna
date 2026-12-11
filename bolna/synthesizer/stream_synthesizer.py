@@ -9,6 +9,8 @@ Subclasses only need to implement a handful of provider-specific methods:
   - _get_audio_format()    -> return the meta_info 'format' string
   - _process_audio_chunk() -> transform raw audio before yielding (optional)
   - _sender_text()         -> the text handed to sender() (optional)
+  - _render_delivery()     -> how a reply should sound, from meta_info["delivery"] (optional; default: numbers
+                              as words only)
 
 Everything else — push routing, latency tracking, first-chunk bookkeeping,
 monitor_connection, cleanup — lives here.
@@ -24,6 +26,7 @@ from collections import deque
 import websockets
 
 from .base_synthesizer import BaseSynthesizer
+from bolna.helpers.delivery import DeliveryPiece, render_plain
 from bolna.helpers.logger_config import configure_logger
 from bolna.helpers.utils import create_ws_data_packet
 
@@ -181,8 +184,11 @@ class StreamSynthesizer(BaseSynthesizer):
         self._on_push(meta_info, text)
 
         end_of_llm_stream = meta_info.get("end_of_llm_stream", False)
+        voice_text = self._render_delivery(text, meta_info)
+        if voice_text != text:
+            logger.info(f"delivery: voice_text={voice_text!r}")
         self.sender_task = asyncio.create_task(
-            self.sender(self._sender_text(text), meta_info.get("sequence_id"), end_of_llm_stream)
+            self.sender(self._sender_text(voice_text), meta_info.get("sequence_id"), end_of_llm_stream)
         )
         self.text_queue.append(meta_info)
 
@@ -232,6 +238,22 @@ class StreamSynthesizer(BaseSynthesizer):
     def _sender_text(self, text):
         """Provider-specific hook: the text handed to sender(). Unchanged by default."""
         return text
+
+    def _delivery_piece(self, text, meta_info):
+        """The parser's notes for this text (meta_info["delivery"]), or None for text it never saw."""
+        delivery = meta_info.get("delivery")
+        if not delivery or not text:
+            return None
+        piece = DeliveryPiece(**{**delivery, "text": text})
+        if piece.sentence_break_at is not None and piece.sentence_break_at > len(text):
+            piece.sentence_break_at = None  # text was shortened after parsing (stop words)
+        return piece
+
+    def _render_delivery(self, text, meta_info):
+        """What the voice receives. Default, for any provider: amounts and IDs as words, no markup.
+        History and the transcript keep the digits: only the text sent to the voice changes."""
+        piece = self._delivery_piece(text, meta_info)
+        return render_plain(piece) if piece else text
 
     # ------------------------------------------------------------------
     # generate()  — the main audio-producing async generator

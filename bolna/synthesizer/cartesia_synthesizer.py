@@ -11,6 +11,7 @@ from websockets.exceptions import InvalidHandshake
 
 from .stream_synthesizer import StreamSynthesizer
 from bolna.constants import CARTESIA_VOLUME_MAX, CARTESIA_VOLUME_MIN, CARTESIA_VOLUME_MODELS
+from bolna.helpers.delivery import render_cartesia
 from bolna.helpers.logger_config import configure_logger
 from bolna.helpers.ssl_context import get_ssl_context
 from bolna.helpers.utils import cartesia_supports_pronunciation_dict
@@ -90,6 +91,11 @@ class CartesiaSynthesizer(StreamSynthesizer):
     def _sender_text(self, text):
         """Cartesia joins pieces exactly as sent, so restore the space dropped at each LLM cut."""
         return self.with_cut_space(text)
+
+    def _render_delivery(self, text, meta_info):
+        """Sonic-3 models read inline tags: pauses, soft speed and volume, slowed amounts and IDs."""
+        piece = self._delivery_piece(text, meta_info)
+        return render_cartesia(piece, self.model) if piece else text
 
     def _on_push(self, meta_info, text):
         """Fresh context_id on turn/sequence change or after the previous finalized. The handoff
